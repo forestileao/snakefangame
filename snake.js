@@ -9,8 +9,8 @@
         */
 
         var canvas, score, ctx, HEIGHT, WIDTH, FPS, tileSize, playing;
-        var snake, ateFood;
-        var globalTouch = [];
+        var snake, food, ateFood, columns, rows, boardReady;
+        var resetPending = false, completed = false;
 
         var keys = {
             left: 37,
@@ -23,75 +23,66 @@
 
         window.addEventListener('keydown', keyDown);
 
-        window.addEventListener('touchstart', touchStart);
-
-	function sleep(milliseconds) {
-  		var start = new Date().getTime();
-  		for (var i = 0; i < 1e7; i++) {
-    			if ((new Date().getTime() - start) > milliseconds){
-      				break;
-  				}
-			}
-	}
         function touchStart(e) {
+            if (e.target != canvas || !e.touches || !e.touches.length) return;
             e.preventDefault();
-
             var touch = e.touches[0];
-            globalTouch = [touch.pageX, touch.pageY];
-
-
-            if (!playing) {
-                playing = true;
-            }
-            if (globalTouch[1] < HEIGHT * 0.35 && snake.direction[1] != 1) snake.direction =  [0, -1]; // up
-            else if (globalTouch[1] > HEIGHT * 0.65 && snake.direction[1] != -1) snake.direction = [0, 1]; // down
-            else if (globalTouch[1] < 0.65 * HEIGHT && globalTouch[1] > 0.35 * HEIGHT && globalTouch[0] > WIDTH / 2 && snake.direction[0] != -1) snake.direction = [1, 0]; // right
-            else if (globalTouch[1] < 0.65 * HEIGHT && globalTouch[1] > 0.35 * HEIGHT && globalTouch[0] < WIDTH / 2 && snake.direction[0] != 1) snake.direction = [-1, 0]; // left
+            var bounds = canvas.getBoundingClientRect();
+            var x = touch.clientX - bounds.left;
+            var y = touch.clientY - bounds.top;
+            if (y < bounds.height * 0.35) requestTurn([0, -1]);
+            else if (y > bounds.height * 0.65) requestTurn([0, 1]);
+            else if (x > bounds.width / 2) requestTurn([1, 0]);
+            else requestTurn([-1, 0]);
         }
 
         function keyDown(e) {
-            if (!playing && (e.keyCode == keys.left || e.keyCode == keys.up || e.keyCode == keys.right || e.keyCode == keys.down)) {
-                playing = true; // Press any key to play.
-            }
             switch (e.keyCode) {
-                case keys.left:
-                    if (snake.direction[0] != 1){
-                    snake.direction = [-1, 0];
-                    }
-                    break;
-
-                case keys.up:
-                    if (snake.direction[1] != 1){
-                    snake.direction = [0, -1];
-                    }
-                    break;
-
-                case keys.right:
-                    if (snake.direction[0] != -1){
-                    snake.direction = [1, 0];
-                    }
-                    break;
-
-                case keys.down:
-                    if (snake.direction[1] != -1){
-                    snake.direction = [0, 1];
-                    }
-                    break;
+                case keys.left: requestTurn([-1, 0]); break;
+                case keys.up: requestTurn([0, -1]); break;
+                case keys.right: requestTurn([1, 0]); break;
+                case keys.down: requestTurn([0, 1]); break;
             }
         }
 
+        function requestTurn(direction) {
+            if (!boardReady || resetPending) return;
+            if (completed) newGame();
+            if (completed) return;
+            playing = true; // Press any arrow key or touch the game to play.
+            var last = snake.lastDirection;
+            if (direction[0] == -last[0] && direction[1] == -last[1]) return;
+            if (direction[0] == snake.direction[0] && direction[1] == snake.direction[1]) return;
+            if (snake.turned) return;
+            snake.direction = direction;
+            snake.turned = true;
+        }
+
+        function inBounds(pos) {
+            return pos[0] >= 0 && pos[0] < columns && pos[1] >= 0 && pos[1] < rows;
+        }
+
         function resizeWindow() {
+            if (!canvas) return;
             WIDTH = window.innerWidth;
             HEIGHT = window.innerHeight;
 
             canvas.width = WIDTH;
             canvas.height = HEIGHT;
 
-            tileSize = Math.max(Math.floor(WIDTH / 60), Math.floor(HEIGHT / 60));
+            tileSize = Math.max(1, Math.floor(WIDTH / 60), Math.floor(HEIGHT / 60));
+            // Only whole tiles are playable; exclude partial edge strips.
+            columns = Math.floor(WIDTH / tileSize);
+            rows = Math.floor(HEIGHT / tileSize);
+            var wasReady = boardReady;
+            boardReady = columns > 0 && rows > 0 && (columns >= 3 || rows >= 3);
+            if (snake && (!boardReady || !wasReady || !snake.body.every(inBounds) ||
+                (food.pos && !inBounds(food.pos)))) newGame();
         }
 
         function init() {
             canvas = document.createElement('canvas');
+            canvas.addEventListener('touchstart', touchStart, { passive: false });
             resizeWindow();
             document.body.appendChild(canvas);
             ctx = canvas.getContext("2d");
@@ -105,40 +96,66 @@
         }
 
         function newGame() {
+            playing = false;
+            completed = false;
             snake = new Snake();
             food = new Food();
-            playing = false;
-            food.newPos();
             ateFood = 0;
-	    score.innerText = `Score: ${ateFood}`;
-
+            score.innerText = `Score: ${ateFood}`;
+            if (boardReady) food.newPos();
         }
 
         function Snake() {
-            this.body = [[10, 10], [10, 11], [10, 12]]; // Coordinates of each part of the snake's body.
+            this.body = [];
             this.color = "#82047A";
             this.direction = [0, -1];
-            this.update = function() {
-                var nextPos = [this.body[0][0] + this.direction[0], this.body[0][1] + this.direction[1]];
-                 if (!playing) {
-                     if (this.direction[1] == -1 && nextPos[1]  <= (HEIGHT * 0.2 / tileSize)) {
-                         this.direction = [1, 0];
-                     }
-                    else if (this.direction[0] == 1 && nextPos[0] >= (WIDTH * 0.8 / tileSize)) {
-                         this.direction = [0, 1];
-                     }
-                    else if (this.direction[1] == 1 && nextPos[1] >= (HEIGHT * 0.9 / tileSize)) {
-                         this.direction = [-1, 0];
-                     }
-                    else if (this.direction[0] == -1 && nextPos[0] <= (WIDTH * 0.2 / tileSize)) {
-                         this.direction = [0, -1];
-                     }
+            if (boardReady) {
+                if (columns > 10 && rows > 12) this.body = [[10, 10], [10, 11], [10, 12]];
+                else if (rows >= 3) {
+                    var x = Math.floor(columns / 2);
+                    var y = Math.min(10, rows - 3);
+                    this.body = [[x, y], [x, y + 1], [x, y + 2]];
+                } else {
+                    var x = Math.min(10, columns - 3);
+                    var y = Math.floor(rows / 2);
+                    this.body = [[x, y], [x + 1, y], [x + 2, y]];
+                    this.direction = [-1, 0];
                 }
-                this.body.pop();
+            }
+            this.lastDirection = this.direction.slice();
+            this.turned = false;
+            this.update = function() {
+                if (!playing) {
+                    // Try clockwise turns before moving, including on narrow boards.
+                    var direction = this.direction.slice();
+                    var head = this.body[0];
+                    if ((direction[1] == -1 && head[1] <= rows * 0.2) ||
+                        (direction[0] == 1 && head[0] >= columns * 0.8) ||
+                        (direction[1] == 1 && head[1] >= rows * 0.9) ||
+                        (direction[0] == -1 && head[0] <= columns * 0.2)) {
+                        direction = [-direction[1], direction[0]];
+                    }
+                    var found = false;
+                    for (var turn = 0; turn < 4; turn++) {
+                        var candidate = [head[0] + direction[0], head[1] + direction[1]];
+                        if (inBounds(candidate) && !this.body.slice(0, -1).some(function(cell) {
+                            return cell[0] == candidate[0] && cell[1] == candidate[1];
+                        })) {
+                            this.direction = direction;
+                            found = true;
+                            break;
+                        }
+                        direction = [-direction[1], direction[0]];
+                    }
+                    if (!found) return;
+                }
+                var nextPos = [this.body[0][0] + this.direction[0], this.body[0][1] + this.direction[1]];
+                this.lastPos = this.body.pop();
                 this.body.splice(0, 0, nextPos);
+                this.lastDirection = this.direction.slice();
+                this.turned = false;
             }
             this.addCell = function() {
-                this.lastPos = this.body[this.body.length - 1];
                 this.body.push(this.lastPos);
             }
             this.draw = function() {
@@ -149,46 +166,67 @@
                 }
             }
             this.die = function() {
-		    sleep(1000);
-		    newGame();
+                if (resetPending) return;
+                resetPending = true;
+                playing = false;
+                setTimeout(function() {
+                    resetPending = false;
+                    newGame();
+                }, 1000);
             }
             this.detectCollision = function() {
+                if (!this.body.length) return false;
+                if (!inBounds(this.body[0])) return true;
                 for (var part = 1; part < this.body.length; part++) {
                     if (this.body[0][0] == this.body[part][0] && this.body[0][1] == this.body[part][1]) {
                         return true;
                     }
-
-                    if (this.body[0][0] > Math.floor(WIDTH / tileSize) || this.body[0][1] > Math.floor(HEIGHT / tileSize) || this.body[0][0] < 0 || this.body[0][1] < 0){
-                        return true;
-                    }
                 }
+                return false;
             }
         }
         function Food() {
             this.color = "#E31C29";
+            this.pos = null;
 
             this.newPos = function() {
-                this.pos = [Math.floor((Math.floor(Math.random() * (WIDTH) )) / tileSize), Math.floor((Math.floor(Math.random() * (HEIGHT) )) / tileSize)];
+                this.pos = null;
+                if (!boardReady) return;
+                var occupied = new Set(snake.body.map(function(cell) { return cell.join(','); }));
+                var free = [];
+                for (var y = 0; y < rows; y++) {
+                    for (var x = 0; x < columns; x++) {
+                        if (!occupied.has(x + ',' + y)) free.push([x, y]);
+                    }
+                }
+                if (!free.length) {
+                    completed = true;
+                    playing = false;
+                    return;
+                }
+                this.pos = free[Math.floor(Math.random() * free.length)];
             }
 
             this.draw = function() {
+                if (!this.pos) return;
                 ctx.fillStyle = this.color;
                 ctx.fillRect(this.pos[0] * tileSize,this.pos[1] * tileSize,tileSize,tileSize);
             }
         }
 
         function update() {
+            if (!boardReady || resetPending || completed) return;
             snake.update();
-            if (food.pos[0] == snake.body[0][0] && food.pos[1] == snake.body[0][1]) {
-                snake.addCell();
-                food.newPos();
-                ateFood += 1;
-                score.innerText = `Score: ${ateFood}`;
-            }
-
-            // Verifies colision with the snake's head and its body.
+            // Check collision before consuming food or changing the score.
             if (snake.detectCollision()) {
                 snake.die();
+                return;
+            }
+            if (playing && food.pos && food.pos[0] == snake.body[0][0] && food.pos[1] == snake.body[0][1]) {
+                snake.addCell();
+                ateFood += 1;
+                score.innerText = `Score: ${ateFood}`;
+                food.newPos();
             }
         }
         function run () {

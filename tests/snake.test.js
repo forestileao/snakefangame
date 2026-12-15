@@ -1,0 +1,322 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+const script = readFileSync(require('node:path').join(__dirname, '../snake.js'), 'utf8');
+
+function game(width = 600, height = 600, random = () => 0) {
+    const listeners = { window: {}, canvas: {} };
+    const timers = [];
+    let now = 0;
+    const score = { innerText: '' };
+    const canvas = {
+        addEventListener(type, handler, options) {
+            listeners.canvas[type] = { handler, options };
+        },
+        getContext: () => ({ fillRect() {}, clearRect() {} }),
+        getBoundingClientRect: () => ({ left: 20, top: 30, width: canvas.width, height: canvas.height })
+    };
+    const context = vm.createContext({
+        window: {
+            innerWidth: width, innerHeight: height,
+            addEventListener(type, handler) { listeners.window[type] = { handler }; }
+        },
+        document: {
+            createElement: () => canvas,
+            body: { appendChild() {} },
+            getElementById: () => score
+        },
+        Math: Object.assign(Object.create(Math), { random }),
+        setTimeout(callback, delay) { timers.push({ callback, at: now + delay, delay }); }
+    });
+    vm.runInContext(script, context);
+    return {
+        c: context, canvas, listeners, score, timers,
+        get now() { return now; },
+        key(code) { listeners.window.keydown.handler({ keyCode: code }); },
+        touch(direction, target = canvas) {
+            const points = { up: [0.5, 0.1], down: [0.5, 0.9], left: [0.1, 0.5], right: [0.9, 0.5] };
+            const [x, y] = points[direction];
+            const event = {
+                target, touches: [{ clientX: 20 + x * canvas.width, clientY: 30 + y * canvas.height }],
+                defaultPrevented: false,
+                preventDefault() { this.defaultPrevented = true; }
+            };
+            listeners.canvas.touchstart.handler(event);
+            return event;
+        },
+        resize(w, h) {
+            context.window.innerWidth = w;
+            context.window.innerHeight = h;
+            listeners.window.resize.handler();
+        },
+        advance(ms) {
+            const end = now + ms;
+            while (true) {
+                timers.sort((a, b) => a.at - b.at);
+                if (!timers.length || timers[0].at > end) break;
+                const timer = timers.shift();
+                now = timer.at;
+                timer.callback();
+            }
+            now = end;
+        }
+    };
+}
+
+function copy(value) { return JSON.parse(JSON.stringify(value)); }
+function validEntities(c) {
+    assert.ok(c.tileSize >= 1);
+    for (const cell of [...c.snake.body, ...(c.food.pos ? [c.food.pos] : [])]) {
+        assert.ok(cell.every(Number.isFinite));
+        assert.ok(c.inBounds(cell), `off-board cell ${cell}`);
+    }
+}
+function movingRight(c) {
+    c.playing = true;
+    c.snake.body = [[10, 10], [9, 10], [8, 10]];
+    c.snake.direction = [1, 0];
+    c.snake.lastDirection = [1, 0];
+    c.snake.turned = false;
+    c.food.pos = [30, 30];
+}
+
+test('tiny and narrow boards stay finite and pause when no start fits', () => {
+    for (const [w, h] of [[59, 59], [1, 4], [4, 1], [2, 3], [3, 2], [2, 2], [0, 60], [60, 0]]) {
+        const g = game(w, h);
+        validEntities(g.c);
+        if (!g.c.boardReady) {
+            assert.equal(g.c.food.pos, null);
+            assert.equal(g.c.snake.body.length, 0);
+            g.key(38);
+            g.touch('up');
+            g.c.update();
+            assert.equal(g.c.playing, false);
+        } else {
+            assert.equal(g.c.snake.body.length, 3);
+            for (let i = 0; i < 100; i++) {
+                g.c.update();
+                validEntities(g.c);
+                assert.equal(g.c.resetPending, false);
+            }
+        }
+    }
+});
+
+test('resize before initialization is safe; normal start stays upward-facing', () => {
+    const g = game();
+    const canvas = g.c.canvas;
+    g.c.canvas = undefined;
+    assert.doesNotThrow(() => g.c.resizeWindow());
+    g.c.canvas = canvas;
+    g.c.newGame();
+    assert.deepEqual(copy(g.c.snake.body), [[10, 10], [10, 11], [10, 12]]);
+    assert.deepEqual(copy(g.c.snake.direction), [0, -1]);
+});
+
+test('resize retains valid entities and resets invalid body or food and score', () => {
+    const g = game();
+    movingRight(g.c);
+    g.c.ateFood = 5;
+    const body = copy(g.c.snake.body);
+    g.resize(610, 610);
+    assert.deepEqual(copy(g.c.snake.body), body);
+    assert.equal(g.c.playing, true);
+    assert.equal(g.c.ateFood, 5);
+    g.resize(5, 5);
+    validEntities(g.c);
+    assert.equal(g.c.playing, false);
+    assert.equal(g.score.innerText, 'Score: 0');
+    g.c.food.pos = [100, 100];
+    g.c.ateFood = 3;
+    g.resize(5, 5);
+    validEntities(g.c);
+    assert.equal(g.c.ateFood, 0);
+    g.resize(2, 2);
+    assert.equal(g.c.boardReady, false);
+    g.resize(600, 600);
+    validEntities(g.c);
+    assert.equal(g.c.boardReady, true);
+    assert.equal(g.c.playing, false);
+});
+
+test('walls use whole-tile bounds even for a one-cell body', () => {
+    const g = game();
+    assert.equal(g.c.tileSize, 10);
+    for (const head of [[60, 0], [0, 60], [-1, 0], [0, -1]]) {
+        g.c.snake.body = [head];
+        assert.equal(g.c.snake.detectCollision(), true);
+    }
+    g.c.snake.body = [[59, 59]];
+    assert.equal(g.c.snake.detectCollision(), false);
+    g.c.snake.body = [[5, 5], [4, 5], [5, 5]];
+    assert.equal(g.c.snake.detectCollision(), true);
+    g.resize(605, 609);
+    assert.equal(g.c.columns, 60);
+    assert.equal(g.c.rows, 60);
+    g.c.Math.random = () => 0.999999;
+    g.c.food.newPos();
+    assert.deepEqual(copy(g.c.food.pos), [59, 59]);
+});
+
+test('keyboard, touch, and mixed turns cannot reverse before a tick', () => {
+    for (const mode of ['keyboard', 'touch', 'mixed']) {
+        const g = game();
+        movingRight(g.c);
+        if (mode === 'touch') g.touch('up');
+        else g.key(38);
+        if (mode === 'keyboard') g.key(37);
+        else g.touch('left');
+        assert.deepEqual(copy(g.c.snake.direction), [0, -1]);
+        g.c.update();
+        assert.deepEqual(copy(g.c.snake.body[0]), [10, 9]);
+        assert.equal(g.c.resetPending, false);
+        g.key(37);
+        g.c.update();
+        assert.deepEqual(copy(g.c.snake.body[0]), [9, 9]);
+    }
+});
+
+test('invalid and same-direction requests do not consume the turn allowance', () => {
+    const g = game();
+    movingRight(g.c);
+    g.key(65);
+    g.key(37);
+    g.touch('right');
+    assert.equal(g.c.snake.turned, false);
+    g.key(38);
+    assert.deepEqual(copy(g.c.snake.direction), [0, -1]);
+    g.c.playing = false;
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.lastDirection), copy(g.c.snake.direction));
+    assert.equal(g.c.snake.turned, false);
+});
+
+test('food samples only free cells, excluding every starting and grown body cell', () => {
+    const g = game();
+    g.c.newGame();
+    for (let sample = 0; sample < 3600; sample++) {
+        g.c.Math.random = () => sample / 3600;
+        g.c.food.newPos();
+        assert.ok(!g.c.snake.body.some(cell => cell.join() === g.c.food.pos.join()));
+        validEntities(g.c);
+    }
+    movingRight(g.c);
+    g.c.food.pos = [11, 10];
+    g.c.Math.random = () => 0.17;
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.body), [[11, 10], [10, 10], [9, 10], [8, 10]]);
+    assert.equal(g.c.ateFood, 1);
+    assert.equal(g.score.innerText, 'Score: 1');
+    assert.ok(!g.c.snake.body.some(cell => cell.join() === g.c.food.pos.join()));
+});
+
+test('idle hidden food does not score or grow; active food does', () => {
+    const g = game();
+    g.c.newGame();
+    g.c.food.pos = [11, 10];
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.body[0]), [11, 10]);
+    assert.equal(g.c.snake.body.length, 3);
+    assert.equal(g.score.innerText, 'Score: 0');
+    g.key(39);
+    g.c.food.pos = [12, 10];
+    g.c.update();
+    assert.equal(g.c.snake.body.length, 4);
+    assert.equal(g.score.innerText, 'Score: 1');
+    g.c.update();
+    assert.equal(g.score.innerText, 'Score: 1');
+});
+
+test('eating the final free cell completes and a valid input restarts fresh', () => {
+    for (const input of ['keyboard', 'touch']) {
+        const g = game(2, 3);
+        g.c.playing = true;
+        g.c.snake.body = [[0, 1], [0, 0], [1, 0], [1, 1], [1, 2]];
+        g.c.snake.direction = [0, 1];
+        g.c.snake.lastDirection = [0, 1];
+        g.c.food.pos = [0, 2];
+        g.c.update();
+        assert.equal(g.c.completed, true);
+        assert.equal(g.c.playing, false);
+        assert.equal(g.c.food.pos, null);
+        assert.equal(g.score.innerText, 'Score: 1');
+        assert.equal(g.timers.filter(t => t.delay === 1000).length, 0);
+        const body = copy(g.c.snake.body);
+        g.advance(1000);
+        assert.deepEqual(copy(g.c.snake.body), body);
+        g.key(65);
+        assert.equal(g.c.completed, true);
+        if (input === 'keyboard') g.key(38);
+        else g.touch('up');
+        assert.equal(g.c.completed, false);
+        assert.equal(g.c.playing, true);
+        assert.equal(g.c.snake.body.length, 3);
+        assert.equal(g.score.innerText, 'Score: 0');
+        validEntities(g.c);
+    }
+});
+
+test('a full starting board completes without random sampling or retrying', () => {
+    const g = game(1, 3, () => { throw new Error('no random call on full board'); });
+    assert.equal(g.c.completed, true);
+    assert.equal(g.c.food.pos, null);
+    const body = copy(g.c.snake.body);
+    g.advance(1000);
+    assert.deepEqual(copy(g.c.snake.body), body);
+    assert.equal(g.c.resetPending, false);
+});
+
+test('collision resets asynchronously once and rejects input throughout resize cooldown', () => {
+    for (const size of [[5, 5], [2, 2]]) {
+        const g = game();
+        movingRight(g.c);
+        g.c.snake.body = [[59, 10], [58, 10], [57, 10]];
+        g.c.update();
+        assert.equal(g.now, 0);
+        assert.equal(g.c.resetPending, true);
+        assert.equal(g.c.playing, false);
+        g.c.snake.die();
+        g.c.update();
+        assert.equal(g.timers.filter(t => t.delay === 1000).length, 1);
+        const body = copy(g.c.snake.body);
+        g.key(38);
+        g.touch('up');
+        g.advance(500);
+        assert.deepEqual(copy(g.c.snake.body), body);
+        g.resize(...size);
+        const resized = copy(g.c.snake.body);
+        g.key(39);
+        g.touch('right');
+        g.advance(499);
+        assert.equal(g.c.resetPending, true);
+        assert.equal(g.c.playing, false);
+        assert.deepEqual(copy(g.c.snake.body), resized);
+        g.advance(1);
+        assert.equal(g.c.resetPending, false);
+        assert.equal(g.c.playing, false);
+        assert.equal(g.score.innerText, 'Score: 0');
+        validEntities(g.c);
+        assert.equal(g.timers.filter(t => t.delay === 1000).length, 0);
+    }
+});
+
+test('touch listener is non-passive and scoped to canvas client coordinates', () => {
+    const g = game();
+    assert.equal(g.listeners.window.touchstart, undefined);
+    assert.equal(g.listeners.canvas.touchstart.options.passive, false);
+    movingRight(g.c);
+    assert.equal(g.touch('up', {}).defaultPrevented, false);
+    assert.deepEqual(copy(g.c.snake.direction), [1, 0]);
+    assert.equal(g.touch('up').defaultPrevented, true);
+    assert.deepEqual(copy(g.c.snake.direction), [0, -1]);
+    assert.doesNotThrow(() => g.listeners.canvas.touchstart.handler({ target: g.canvas, touches: [] }));
+    for (const [name, expected] of [['up', [0, -1]], ['down', [0, 1]], ['left', [-1, 0]], ['right', [1, 0]]]) {
+        g.c.snake.turned = false;
+        g.c.snake.direction = name === 'left' ? [0, -1] : [1, 0];
+        g.c.snake.lastDirection = copy(g.c.snake.direction);
+        g.touch(name);
+        assert.deepEqual(copy(g.c.snake.direction), expected);
+    }
+});
