@@ -1,0 +1,10 @@
+{
+  "name": "snakefangame",
+  "private": true,
+  "scripts": {
+    "test": "node --test index.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}
