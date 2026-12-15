@@ -1,5 +1,4 @@
-// Requires Playwright and its Chromium browser. With a global Playwright install:
-// NODE_PATH=$(npm root -g) node --test index.test.cjs
+// See README.md for dependency and Chromium setup, then run npm test.
 const assert = require('node:assert/strict');
 const { after, before, test } = require('node:test');
 const { pathToFileURL } = require('node:url');
@@ -47,20 +46,33 @@ test('mobile pinch zoom enlarges the score and instructions', async () => {
         assert.doesNotMatch(viewport, /user-scalable\s*=\s*(?:no|0)\b/i);
         assert.doesNotMatch(viewport, /(?:minimum|maximum)-scale\s*=/i);
 
-        const measureText = () => page.evaluate(() => ({
-            scale: window.visualViewport.scale,
-            heights: ['#score', 'h1'].map(selector => {
-                const element = document.querySelector(selector);
-                return element.getBoundingClientRect().height * window.visualViewport.scale;
-            }),
-        }));
+        const measureText = () => page.evaluate(() => {
+            const viewport = window.visualViewport;
+            return {
+                scale: viewport.scale,
+                labels: ['#score', 'h1'].map(selector => {
+                    const element = document.querySelector(selector);
+                    const range = document.createRange();
+                    range.selectNodeContents(element);
+                    const bounds = range.getBoundingClientRect();
+                    return {
+                        height: bounds.height * viewport.scale,
+                        intersectsViewport: Array.from(range.getClientRects()).some(rect =>
+                            rect.right > viewport.offsetLeft &&
+                            rect.left < viewport.offsetLeft + viewport.width &&
+                            rect.bottom > viewport.offsetTop &&
+                            rect.top < viewport.offsetTop + viewport.height),
+                    };
+                }),
+            };
+        });
         assert.ok(await page.locator('#score').isVisible());
         assert.ok(await page.locator('h1').isVisible());
         const beforeZoom = await measureText();
         const session = await context.newCDPSession(page);
         const touchPoints = distance => [
-            { x: 195 - distance, y: 400, id: 0 },
-            { x: 195 + distance, y: 400, id: 1 },
+            { x: 130 - distance, y: 25, id: 0 },
+            { x: 130 + distance, y: 25, id: 1 },
         ];
         await session.send('Input.dispatchTouchEvent', {
             type: 'touchStart', touchPoints: touchPoints(30),
@@ -78,9 +90,12 @@ test('mobile pinch zoom enlarges the score and instructions', async () => {
         await page.waitForFunction(scale => window.visualViewport.scale > scale * 1.5,
             beforeZoom.scale, { timeout: 5000 });
         const afterZoom = await measureText();
-        afterZoom.heights.forEach((height, index) => {
-            assert.ok(height > beforeZoom.heights[index] * 1.5,
-                `${index === 0 ? 'Score' : 'Instructions'} must enlarge with pinch zoom`);
+        afterZoom.labels.forEach((label, index) => {
+            const name = index === 0 ? 'Score' : 'Instructions';
+            assert.ok(label.height > beforeZoom.labels[index].height * 1.5,
+                `${name} must enlarge with pinch zoom`);
+            assert.ok(label.intersectsViewport,
+                `${name} text must intersect the visual viewport after pinch zoom`);
         });
     } finally {
         await context.close();
