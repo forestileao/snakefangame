@@ -217,6 +217,50 @@ test('a shrink selects a legal turn when the queued and straight moves are block
     assert.equal(g.c.resetPending, false);
 });
 
+test('a shrink rescues straight movement without a queued turn', () => {
+    const g = game(610, 610);
+    movingRight(g.c);
+    g.c.snake.body = [[59, 59], [58, 59], [57, 59]];
+    g.c.ateFood = 5;
+    g.score.innerText = 'Score: 5';
+    g.resize(600, 600);
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.body[0]), [59, 58]);
+    assert.equal(g.c.resetPending, false);
+    assert.equal(g.c.playing, true);
+    assert.equal(g.score.innerText, 'Score: 5');
+});
+
+test('a second resize recovers a turn invalidated by the first resize', () => {
+    for (const newTurn of [false, true]) {
+        const g = game(610, 610);
+        movingRight(g.c);
+        g.c.snake.body = [[59, 59], [58, 59], [58, 58], [59, 58], [59, 57]];
+        g.c.ateFood = 5;
+        g.score.innerText = 'Score: 5';
+        g.key(40);
+        g.resize(600, 600);
+        assert.deepEqual(copy(g.c.snake.direction), [0, 1]);
+        assert.equal(g.c.resetPending, false);
+        g.resize(610, 600);
+        assert.deepEqual(copy(g.c.snake.direction), [1, 0]);
+        assert.equal(g.c.snake.turned, false);
+        if (newTurn) {
+            // Recovery must not forgive a newly entered off-board turn.
+            g.key(40);
+            g.resize(615, 600);
+            assert.deepEqual(copy(g.c.snake.direction), [0, 1]);
+            assert.equal(g.c.snake.turned, true);
+        } else {
+            g.c.update();
+            assert.deepEqual(copy(g.c.snake.body[0]), [60, 59]);
+            assert.equal(g.c.resetPending, false);
+            assert.equal(g.c.playing, true);
+            assert.equal(g.score.innerText, 'Score: 5');
+        }
+    }
+});
+
 test('resizing preserves an already off-board queued turn and its guard', () => {
     for (const width of [605, 590]) {
         const g = game();

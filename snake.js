@@ -61,6 +61,7 @@
                     if (canMove(opening)) {
                         snake.direction = opening;
                         snake.turned = opening[0] != snake.lastDirection[0] || opening[1] != snake.lastDirection[1];
+                        snake.resizeInvalidated = false;
                         playing = true; // Press any arrow key or touch the game to play.
                         return;
                     }
@@ -74,6 +75,7 @@
             if (snake.turned) return;
             snake.direction = direction;
             snake.turned = true;
+            snake.resizeInvalidated = false;
         }
 
         function inBounds(pos) {
@@ -115,14 +117,17 @@
             var head = snake.body[0];
             var last = snake.lastDirection;
             var queued = [head[0] + snake.direction[0], head[1] + snake.direction[1]];
-            if (playing && snake.turned && !inBounds(queued) &&
-                queued[0] >= 0 && queued[0] < previousColumns && queued[1] >= 0 && queued[1] < previousRows) {
+            if (playing && !inBounds(queued) && (snake.resizeInvalidated ||
+                (queued[0] >= 0 && queued[0] < previousColumns && queued[1] >= 0 && queued[1] < previousRows))) {
+                // Keep retrying across resizes until this invalidated move is replaced.
+                snake.resizeInvalidated = true;
                 var fallback = [last, [1, 0], [0, 1], [-1, 0], [0, -1]].find(canMove);
                 if (fallback) {
                     snake.direction = fallback.slice();
                     snake.turned = fallback[0] != last[0] || fallback[1] != last[1];
+                    snake.resizeInvalidated = false;
                 }
-            }
+            } else if (inBounds(queued)) snake.resizeInvalidated = false;
             // Every free single-lane cell must be ahead of a straight snake.
             if (!completed && (columns == 1 || rows == 1) && snake.body.length < columns * rows) {
                 var tail = snake.body[snake.body.length - 1];
@@ -182,6 +187,7 @@
             }
             this.lastDirection = this.direction.slice();
             this.turned = false;
+            this.resizeInvalidated = false;
             this.update = function() {
                 if (!playing) {
                     if (columns == 1 || rows == 1) return;
@@ -213,6 +219,7 @@
                 this.body.splice(0, 0, nextPos);
                 this.lastDirection = this.direction.slice();
                 this.turned = false;
+                this.resizeInvalidated = false;
             }
             this.addCell = function() {
                 this.body.push(this.lastPos);
