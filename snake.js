@@ -24,9 +24,9 @@
         window.addEventListener('keydown', keyDown);
 
         function touchStart(e) {
-            if (e.target != canvas || !e.touches || !e.touches.length) return;
+            if (e.target != canvas || !e.changedTouches || !e.changedTouches.length) return;
             e.preventDefault();
-            var touch = e.touches[0];
+            var touch = e.changedTouches[0];
             var bounds = canvas.getBoundingClientRect();
             var x = touch.clientX - bounds.left;
             var y = touch.clientY - bounds.top;
@@ -57,17 +57,10 @@
                 if (completed) return;
                 // Start with the requested move, or a legal turn if it is blocked.
                 var opening = direction.slice();
-                var head = snake.body[0];
                 for (var turn = 0; turn < 4; turn++) {
-                    var next = [head[0] + opening[0], head[1] + opening[1]];
-                    var growing = food.pos && next[0] == food.pos[0] && next[1] == food.pos[1];
-                    if (inBounds(next) &&
-                        !(opening[0] == -snake.lastDirection[0] && opening[1] == -snake.lastDirection[1]) &&
-                        !snake.body.slice(0, growing ? snake.body.length : -1).some(function(cell) {
-                            return cell[0] == next[0] && cell[1] == next[1];
-                        })) {
+                    if (canMove(opening)) {
                         snake.direction = opening;
-                        snake.turned = true;
+                        snake.turned = opening[0] != snake.lastDirection[0] || opening[1] != snake.lastDirection[1];
                         playing = true; // Press any arrow key or touch the game to play.
                         return;
                     }
@@ -87,6 +80,17 @@
             return pos[0] >= 0 && pos[0] < columns && pos[1] >= 0 && pos[1] < rows;
         }
 
+        function canMove(direction) {
+            var head = snake.body[0];
+            var next = [head[0] + direction[0], head[1] + direction[1]];
+            var growing = food.pos && next[0] == food.pos[0] && next[1] == food.pos[1];
+            return inBounds(next) &&
+                !(direction[0] == -snake.lastDirection[0] && direction[1] == -snake.lastDirection[1]) &&
+                !snake.body.slice(0, growing ? snake.body.length : -1).some(function(cell) {
+                    return cell[0] == next[0] && cell[1] == next[1];
+                });
+        }
+
         function resizeWindow() {
             if (!canvas) return;
             WIDTH = window.innerWidth;
@@ -101,8 +105,31 @@
             rows = Math.floor(HEIGHT / tileSize);
             var wasReady = boardReady;
             boardReady = columns > 0 && rows > 0 && (columns >= 3 || rows >= 3);
-            if (snake && !resetPending && (!boardReady || !wasReady || !snake.body.every(inBounds) ||
-                (food.pos && !inBounds(food.pos)))) newGame();
+            if (!snake || resetPending) return;
+            if (!boardReady || !wasReady || !snake.body.every(inBounds) ||
+                (food.pos && !inBounds(food.pos))) {
+                newGame();
+                return;
+            }
+            var head = snake.body[0];
+            var last = snake.lastDirection;
+            if (playing && snake.turned && !inBounds([head[0] + snake.direction[0], head[1] + snake.direction[1]]) &&
+                canMove(last)) {
+                snake.direction = last.slice();
+                snake.turned = false;
+            }
+            // Every free single-lane cell must be ahead of a straight snake.
+            if ((columns == 1 || rows == 1) && snake.body.length < columns * rows) {
+                var tail = snake.body[snake.body.length - 1];
+                if (inBounds([tail[0] - last[0], tail[1] - last[1]]) ||
+                    !snake.body.every(function(cell, index) {
+                        return cell[0] == head[0] - index * last[0] && cell[1] == head[1] - index * last[1];
+                    })) {
+                    newGame();
+                    return;
+                }
+            }
+            if (!playing && !completed && ![[1, 0], [0, 1], [-1, 0], [0, -1]].some(canMove)) newGame();
         }
 
         function init() {

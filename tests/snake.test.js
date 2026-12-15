@@ -43,6 +43,7 @@ function game(width = 600, height = 600, random = () => 0) {
                 defaultPrevented: false,
                 preventDefault() { this.defaultPrevented = true; }
             };
+            event.changedTouches = event.touches;
             listeners.canvas.touchstart.handler(event);
             return event;
         },
@@ -141,6 +142,68 @@ test('resize retains valid entities and resets invalid body or food and score', 
     assert.equal(g.c.playing, false);
 });
 
+test('resize resets an idle preview that no longer has a legal opening', () => {
+    const g = game(4, 1);
+    g.resize(4, 2);
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.body), [[0, 0], [1, 0], [2, 0]]);
+    g.resize(4, 1);
+    assert.deepEqual(copy(g.c.snake.body), [[1, 0], [2, 0], [3, 0]]);
+    g.key(37);
+    assert.equal(g.c.playing, true);
+    g.c.update();
+    assert.equal(g.c.completed, true);
+    assert.equal(g.c.resetPending, false);
+});
+
+test('widening a single lane resets a run with unreachable free cells behind its tail', () => {
+    for (const vertical of [false, true]) {
+        const g = game(vertical ? 1 : 4, vertical ? 4 : 1);
+        g.key(vertical ? 38 : 37);
+        g.resize(vertical ? 1 : 5, vertical ? 5 : 1);
+        assert.equal(g.c.playing, false);
+        assert.deepEqual(copy(g.c.snake.body[0]), vertical ? [0, 2] : [2, 0]);
+        g.key(vertical ? 38 : 37);
+        g.c.update();
+        g.c.update();
+        assert.equal(g.c.completed, true);
+        assert.equal(g.c.ateFood, 2);
+        assert.equal(g.c.resetPending, false);
+    }
+});
+
+test('resize discards an off-board queued turn and allows a correction without losing the run', () => {
+    const g = game();
+    g.c.playing = true;
+    g.c.snake.body = [[58, 10], [58, 11], [58, 12]];
+    g.c.snake.direction = [0, -1];
+    g.c.snake.lastDirection = [0, -1];
+    g.c.food.pos = [30, 30];
+    g.c.ateFood = 5;
+    g.key(39);
+    g.resize(590, 600);
+    assert.equal(g.c.playing, true);
+    assert.equal(g.c.ateFood, 5);
+    assert.deepEqual(copy(g.c.snake.direction), [0, -1]);
+    assert.equal(g.c.snake.turned, false);
+    g.key(37);
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.body[0]), [57, 10]);
+    assert.equal(g.c.resetPending, false);
+});
+
+test('resize preserves a safe queued turn and its guard', () => {
+    const g = game();
+    movingRight(g.c);
+    g.key(38);
+    g.resize(590, 600);
+    assert.deepEqual(copy(g.c.snake.direction), [0, -1]);
+    assert.equal(g.c.snake.turned, true);
+    g.key(40);
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.body[0]), [10, 9]);
+});
+
 test('walls use whole-tile bounds even for a one-cell body', () => {
     const g = game();
     assert.equal(g.c.tileSize, 10);
@@ -191,6 +254,23 @@ test('invalid and same-direction requests do not consume the turn allowance', ()
     g.c.update();
     assert.deepEqual(copy(g.c.snake.lastDirection), copy(g.c.snake.direction));
     assert.equal(g.c.snake.turned, false);
+});
+
+test('starting in the demo heading leaves the turn allowance available to mixed input', () => {
+    for (const keyboardStart of [false, true]) {
+        const g = game();
+        movingRight(g.c);
+        g.c.playing = false;
+        if (keyboardStart) g.key(39);
+        else g.touch('right');
+        assert.equal(g.c.playing, true);
+        assert.equal(g.c.snake.turned, false);
+        if (keyboardStart) g.touch('up');
+        else g.key(38);
+        g.c.update();
+        assert.deepEqual(copy(g.c.snake.body[0]), [10, 9]);
+        assert.equal(g.c.resetPending, false);
+    }
 });
 
 test('food samples only free cells, excluding every starting and grown body cell', () => {
@@ -412,7 +492,7 @@ test('touch listener is non-passive and scoped to canvas client coordinates', ()
     assert.deepEqual(copy(g.c.snake.direction), [1, 0]);
     assert.equal(g.touch('up').defaultPrevented, true);
     assert.deepEqual(copy(g.c.snake.direction), [0, -1]);
-    assert.doesNotThrow(() => g.listeners.canvas.touchstart.handler({ target: g.canvas, touches: [] }));
+    assert.doesNotThrow(() => g.listeners.canvas.touchstart.handler({ target: g.canvas, changedTouches: [] }));
     for (const [name, expected] of [['up', [0, -1]], ['down', [0, 1]], ['left', [-1, 0]], ['right', [1, 0]]]) {
         g.c.snake.turned = false;
         g.c.snake.direction = name === 'left' ? [0, -1] : [1, 0];
@@ -420,4 +500,22 @@ test('touch listener is non-passive and scoped to canvas client coordinates', ()
         g.touch(name);
         assert.deepEqual(copy(g.c.snake.direction), expected);
     }
+});
+
+test('a canvas tap uses the new contact while another finger is already down', () => {
+    const g = game();
+    movingRight(g.c);
+    const older = { clientX: 20, clientY: 1000 };
+    const newer = { clientX: 320, clientY: 90 };
+    let prevented = false;
+    g.listeners.canvas.touchstart.handler({
+        target: g.canvas,
+        touches: [older, newer],
+        changedTouches: [newer],
+        preventDefault() { prevented = true; }
+    });
+    assert.equal(prevented, true);
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.body[0]), [10, 9]);
+    assert.equal(g.c.resetPending, false);
 });
