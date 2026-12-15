@@ -93,6 +93,7 @@
 
         function resizeWindow() {
             if (!canvas) return;
+            var previousColumns = columns, previousRows = rows;
             WIDTH = window.innerWidth;
             HEIGHT = window.innerHeight;
 
@@ -113,13 +114,17 @@
             }
             var head = snake.body[0];
             var last = snake.lastDirection;
-            if (playing && snake.turned && !inBounds([head[0] + snake.direction[0], head[1] + snake.direction[1]]) &&
-                canMove(last)) {
-                snake.direction = last.slice();
-                snake.turned = false;
+            var queued = [head[0] + snake.direction[0], head[1] + snake.direction[1]];
+            if (playing && snake.turned && !inBounds(queued) &&
+                queued[0] >= 0 && queued[0] < previousColumns && queued[1] >= 0 && queued[1] < previousRows) {
+                var fallback = [last, [1, 0], [0, 1], [-1, 0], [0, -1]].find(canMove);
+                if (fallback) {
+                    snake.direction = fallback.slice();
+                    snake.turned = fallback[0] != last[0] || fallback[1] != last[1];
+                }
             }
             // Every free single-lane cell must be ahead of a straight snake.
-            if ((columns == 1 || rows == 1) && snake.body.length < columns * rows) {
+            if (!completed && (columns == 1 || rows == 1) && snake.body.length < columns * rows) {
                 var tail = snake.body[snake.body.length - 1];
                 if (inBounds([tail[0] - last[0], tail[1] - last[1]]) ||
                     !snake.body.every(function(cell, index) {
@@ -128,6 +133,7 @@
                     newGame();
                     return;
                 }
+                food.newPos();
             }
             if (!playing && !completed && ![[1, 0], [0, 1], [-1, 0], [0, -1]].some(canMove)) newGame();
         }
@@ -257,8 +263,9 @@
                     playing = false;
                     return;
                 }
-                // Single-lane snakes start at the far end; feed the next cell ahead.
-                this.pos = columns == 1 || rows == 1 ? free[free.length - 1] :
+                // Feed the next cell ahead in either direction along a single lane.
+                this.pos = columns == 1 || rows == 1 ?
+                    [snake.body[0][0] + snake.lastDirection[0], snake.body[0][1] + snake.lastDirection[1]] :
                     free[Math.floor(Math.random() * free.length)];
             }
 

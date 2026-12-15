@@ -204,6 +204,79 @@ test('resize preserves a safe queued turn and its guard', () => {
     assert.deepEqual(copy(g.c.snake.body[0]), [10, 9]);
 });
 
+test('a shrink selects a legal turn when the queued and straight moves are blocked', () => {
+    const g = game(610, 610);
+    movingRight(g.c);
+    g.c.snake.body = [[59, 59], [58, 59], [57, 59]];
+    g.c.ateFood = 5;
+    g.key(40);
+    g.resize(600, 600);
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.body[0]), [59, 58]);
+    assert.equal(g.c.ateFood, 5);
+    assert.equal(g.c.resetPending, false);
+});
+
+test('resizing preserves an already off-board queued turn and its guard', () => {
+    for (const width of [605, 590]) {
+        const g = game();
+        movingRight(g.c);
+        g.c.snake.body = [[10, 0], [9, 0], [8, 0]];
+        g.key(38);
+        g.resize(width, 600);
+        assert.deepEqual(copy(g.c.snake.direction), [0, -1]);
+        assert.equal(g.c.snake.turned, true);
+        g.key(40);
+        assert.deepEqual(copy(g.c.snake.direction), [0, -1]);
+    }
+});
+
+test('widening a completed lane preserves the earned score until input', () => {
+    for (const vertical of [false, true]) {
+        const g = game(vertical ? 1 : 4, vertical ? 4 : 1);
+        g.key(vertical ? 38 : 37);
+        g.c.update();
+        assert.equal(g.c.completed, true);
+        const body = copy(g.c.snake.body);
+        g.resize(vertical ? 1 : 5, vertical ? 5 : 1);
+        g.advance(1000);
+        assert.equal(g.c.completed, true);
+        assert.deepEqual(copy(g.c.snake.body), body);
+        assert.equal(g.score.innerText, 'Score: 1');
+        g.key(vertical ? 38 : 37);
+        assert.equal(g.c.completed, false);
+        assert.equal(g.score.innerText, 'Score: 0');
+    }
+});
+
+test('retained lanes feed every next cell through completion in all directions', () => {
+    for (const direction of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const g = game(7, 7, () => 0.999999);
+        const vertical = direction[0] === 0;
+        const head = direction.some(value => value === 1) ? 2 : 4;
+        g.c.playing = true;
+        g.c.snake.body = [0, 1, 2].map(index => vertical ?
+            [0, head - index * direction[1]] : [head - index * direction[0], 0]);
+        g.c.snake.direction = direction.slice();
+        g.c.snake.lastDirection = direction.slice();
+        g.c.snake.turned = false;
+        const food = direction.some(value => value === 1) ? 3 : 1;
+        g.c.food.pos = vertical ? [0, food] : [food, 0];
+        g.resize(vertical ? 1 : 7, vertical ? 7 : 1);
+        assert.equal(g.c.playing, true);
+        for (let eaten = 1; eaten <= 4; eaten++) {
+            const head = g.c.snake.body[0];
+            assert.deepEqual(copy(g.c.food.pos), [head[0] + direction[0], head[1] + direction[1]]);
+            g.c.update();
+            assert.equal(g.c.ateFood, eaten);
+            assert.equal(g.c.resetPending, false);
+            validEntities(g.c);
+        }
+        assert.equal(g.c.completed, true);
+        assert.equal(g.c.food.pos, null);
+    }
+});
+
 test('walls use whole-tile bounds even for a one-cell body', () => {
     const g = game();
     assert.equal(g.c.tileSize, 10);
