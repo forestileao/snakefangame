@@ -34,7 +34,7 @@ function game(width = 600, height = 600, random = () => 0) {
     return {
         c: context, canvas, listeners, score, timers,
         get now() { return now; },
-        key(code) { listeners.window.keydown.handler({ keyCode: code }); },
+        key(code, repeat = false) { listeners.window.keydown.handler({ keyCode: code, repeat }); },
         touch(direction, target = canvas) {
             const points = { up: [0.5, 0.1], down: [0.5, 0.9], left: [0.1, 0.5], right: [0.9, 0.5] };
             const [x, y] = points[direction];
@@ -267,6 +267,34 @@ test('single-row and single-column previews preserve the move that completes the
     }
 });
 
+test('single-lane boards can be completed regardless of random food sampling', () => {
+    for (const length of [5, 12, 20, 59]) {
+        for (const [w, h] of [[1, length], [length, 1]]) {
+            for (const random of [() => 0, () => 0.5, () => 0.999999]) {
+                const g = game(w, h, random);
+                const tail = copy(g.c.snake.body[2]);
+                assert.deepEqual(tail, w === 1 ? [0, length - 1] : [length - 1, 0]);
+                g.key(w === 1 ? 38 : 37);
+                for (let eaten = 1; eaten <= length - 3; eaten++) {
+                    const head = g.c.snake.body[0];
+                    const direction = g.c.snake.direction;
+                    assert.deepEqual(copy(g.c.food.pos), [head[0] + direction[0], head[1] + direction[1]]);
+                    g.c.update();
+                    assert.equal(g.c.resetPending, false);
+                    assert.equal(g.c.ateFood, eaten);
+                    assert.equal(g.c.snake.body.length, eaten + 3);
+                    assert.deepEqual(copy(g.c.snake.body.at(-1)), tail);
+                    validEntities(g.c);
+                }
+                assert.equal(g.c.completed, true);
+                assert.equal(g.c.playing, false);
+                assert.equal(g.c.food.pos, null);
+                assert.equal(g.score.innerText, `Score: ${length - 3}`);
+            }
+        }
+    }
+});
+
 test('eating the final free cell completes and a valid input restarts fresh', () => {
     for (const input of ['keyboard', 'touch']) {
         const g = game(2, 3);
@@ -286,6 +314,14 @@ test('eating the final free cell completes and a valid input restarts fresh', ()
         assert.deepEqual(copy(g.c.snake.body), body);
         g.key(65);
         assert.equal(g.c.completed, true);
+        for (const code of [37, 38, 39, 40]) {
+            g.key(code, true);
+            g.advance(100);
+            assert.equal(g.c.completed, true);
+            assert.equal(g.c.playing, false);
+            assert.deepEqual(copy(g.c.snake.body), body);
+            assert.equal(g.score.innerText, 'Score: 1');
+        }
         if (input === 'keyboard') g.key(38);
         else g.touch('up');
         assert.equal(g.c.completed, false);
@@ -299,6 +335,16 @@ test('eating the final free cell completes and a valid input restarts fresh', ()
         assert.deepEqual(copy(g.c.snake.body[0]), [0, 0]);
         validEntities(g.c);
     }
+});
+
+test('repeated arrow events still steer during active play', () => {
+    const g = game();
+    movingRight(g.c);
+    g.key(38, true);
+    g.c.update();
+    assert.deepEqual(copy(g.c.snake.body[0]), [10, 9]);
+    assert.equal(g.c.playing, true);
+    assert.equal(g.c.resetPending, false);
 });
 
 test('a full starting board completes without random sampling or retrying', () => {

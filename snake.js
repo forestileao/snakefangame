@@ -37,6 +37,7 @@
         }
 
         function keyDown(e) {
+            if (completed && e.repeat) return;
             switch (e.keyCode) {
                 case keys.left: requestTurn([-1, 0]); break;
                 case keys.up: requestTurn([0, -1]); break;
@@ -137,10 +138,10 @@
                 if (columns > 10 && rows > 12) this.body = [[10, 10], [10, 11], [10, 12]];
                 else if (rows >= 3) {
                     var x = Math.floor(columns / 2);
-                    var y = Math.min(10, rows - 3);
+                    var y = columns == 1 ? rows - 3 : Math.min(10, rows - 3);
                     this.body = [[x, y], [x, y + 1], [x, y + 2]];
                 } else {
-                    var x = Math.min(10, columns - 3);
+                    var x = rows == 1 ? columns - 3 : Math.min(10, columns - 3);
                     var y = Math.floor(rows / 2);
                     this.body = [[x, y], [x + 1, y], [x + 2, y]];
                     this.direction = [-1, 0];
@@ -229,7 +230,9 @@
                     playing = false;
                     return;
                 }
-                this.pos = free[Math.floor(Math.random() * free.length)];
+                // Single-lane snakes start at the far end; feed the next cell ahead.
+                this.pos = columns == 1 || rows == 1 ? free[free.length - 1] :
+                    free[Math.floor(Math.random() * free.length)];
             }
 
             this.draw = function() {
