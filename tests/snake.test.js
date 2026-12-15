@@ -229,6 +229,44 @@ test('idle hidden food does not score or grow; active food does', () => {
     assert.equal(g.score.innerText, 'Score: 1');
 });
 
+test('starting play relocates hidden food occupied by the demo body', () => {
+    for (const input of ['keyboard', 'touch']) {
+        const g = game();
+        g.c.newGame();
+        g.c.food.pos = [11, 10];
+        g.c.update();
+        g.c.update();
+        assert.deepEqual(copy(g.c.snake.body[1]), [11, 10]);
+        if (input === 'keyboard') g.key(39);
+        else g.touch('right');
+        assert.equal(g.c.playing, true);
+        assert.ok(!g.c.snake.body.some(cell => cell.join() === g.c.food.pos.join()));
+        assert.equal(g.c.snake.body.length, 3);
+        assert.equal(g.score.innerText, 'Score: 0');
+        validEntities(g.c);
+    }
+});
+
+test('single-row and single-column previews preserve the move that completes the board', () => {
+    for (const [w, h] of [[1, 4], [4, 1]]) {
+        for (const input of ['keyboard', 'touch']) {
+            const g = game(w, h);
+            const body = copy(g.c.snake.body);
+            assert.deepEqual(body, w === 1 ? [[0, 1], [0, 2], [0, 3]] : [[1, 0], [2, 0], [3, 0]]);
+            g.advance(1000);
+            assert.deepEqual(copy(g.c.snake.body), body);
+            if (input === 'keyboard') g.key(38);
+            else g.touch('up');
+            g.c.update();
+            assert.equal(g.c.resetPending, false);
+            assert.equal(g.c.completed, true);
+            assert.equal(g.c.snake.body.length, 4);
+            assert.equal(g.score.innerText, 'Score: 1');
+            validEntities(g.c);
+        }
+    }
+});
+
 test('eating the final free cell completes and a valid input restarts fresh', () => {
     for (const input of ['keyboard', 'touch']) {
         const g = game(2, 3);
@@ -255,6 +293,11 @@ test('eating the final free cell completes and a valid input restarts fresh', ()
         assert.equal(g.c.snake.body.length, 3);
         assert.equal(g.score.innerText, 'Score: 0');
         validEntities(g.c);
+        g.c.update();
+        assert.equal(g.c.resetPending, false);
+        assert.equal(g.c.playing, true);
+        assert.deepEqual(copy(g.c.snake.body[0]), [0, 0]);
+        validEntities(g.c);
     }
 });
 
@@ -272,6 +315,8 @@ test('collision resets asynchronously once and rejects input throughout resize c
     for (const size of [[5, 5], [2, 2]]) {
         const g = game();
         movingRight(g.c);
+        g.c.ateFood = 5;
+        g.score.innerText = 'Score: 5';
         g.c.snake.body = [[59, 10], [58, 10], [57, 10]];
         g.c.update();
         assert.equal(g.now, 0);
@@ -281,21 +326,31 @@ test('collision resets asynchronously once and rejects input throughout resize c
         g.c.update();
         assert.equal(g.timers.filter(t => t.delay === 1000).length, 1);
         const body = copy(g.c.snake.body);
+        const snake = g.c.snake;
         g.key(38);
         g.touch('up');
         g.advance(500);
         assert.deepEqual(copy(g.c.snake.body), body);
         g.resize(...size);
-        const resized = copy(g.c.snake.body);
+        assert.equal(g.canvas.width, size[0]);
+        assert.equal(g.canvas.height, size[1]);
+        assert.equal(g.c.snake, snake);
+        assert.deepEqual(copy(g.c.snake.body), body);
+        assert.equal(g.c.ateFood, 5);
+        assert.equal(g.score.innerText, 'Score: 5');
         g.key(39);
         g.touch('right');
         g.advance(499);
         assert.equal(g.c.resetPending, true);
         assert.equal(g.c.playing, false);
-        assert.deepEqual(copy(g.c.snake.body), resized);
+        assert.equal(g.c.snake, snake);
+        assert.deepEqual(copy(g.c.snake.body), body);
+        assert.equal(g.c.ateFood, 5);
+        assert.equal(g.score.innerText, 'Score: 5');
         g.advance(1);
         assert.equal(g.c.resetPending, false);
         assert.equal(g.c.playing, false);
+        assert.notEqual(g.c.snake, snake);
         assert.equal(g.score.innerText, 'Score: 0');
         validEntities(g.c);
         assert.equal(g.timers.filter(t => t.delay === 1000).length, 0);

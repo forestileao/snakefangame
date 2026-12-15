@@ -49,7 +49,31 @@
             if (!boardReady || resetPending) return;
             if (completed) newGame();
             if (completed) return;
-            playing = true; // Press any arrow key or touch the game to play.
+            if (!playing) {
+                if (food.pos && snake.body.some(function(cell) {
+                    return cell[0] == food.pos[0] && cell[1] == food.pos[1];
+                })) food.newPos();
+                if (completed) return;
+                // Start with the requested move, or a legal turn if it is blocked.
+                var opening = direction.slice();
+                var head = snake.body[0];
+                for (var turn = 0; turn < 4; turn++) {
+                    var next = [head[0] + opening[0], head[1] + opening[1]];
+                    var growing = food.pos && next[0] == food.pos[0] && next[1] == food.pos[1];
+                    if (inBounds(next) &&
+                        !(opening[0] == -snake.lastDirection[0] && opening[1] == -snake.lastDirection[1]) &&
+                        !snake.body.slice(0, growing ? snake.body.length : -1).some(function(cell) {
+                            return cell[0] == next[0] && cell[1] == next[1];
+                        })) {
+                        snake.direction = opening;
+                        snake.turned = true;
+                        playing = true; // Press any arrow key or touch the game to play.
+                        return;
+                    }
+                    opening = [-opening[1], opening[0]];
+                }
+                return;
+            }
             var last = snake.lastDirection;
             if (direction[0] == -last[0] && direction[1] == -last[1]) return;
             if (direction[0] == snake.direction[0] && direction[1] == snake.direction[1]) return;
@@ -76,7 +100,7 @@
             rows = Math.floor(HEIGHT / tileSize);
             var wasReady = boardReady;
             boardReady = columns > 0 && rows > 0 && (columns >= 3 || rows >= 3);
-            if (snake && (!boardReady || !wasReady || !snake.body.every(inBounds) ||
+            if (snake && !resetPending && (!boardReady || !wasReady || !snake.body.every(inBounds) ||
                 (food.pos && !inBounds(food.pos)))) newGame();
         }
 
@@ -126,6 +150,7 @@
             this.turned = false;
             this.update = function() {
                 if (!playing) {
+                    if (columns == 1 || rows == 1) return;
                     // Try clockwise turns before moving, including on narrow boards.
                     var direction = this.direction.slice();
                     var head = this.body[0];
