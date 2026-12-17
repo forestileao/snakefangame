@@ -43,10 +43,10 @@
             if (!playing) {
                 playing = true;
             }
-            if (globalTouch[1] < HEIGHT * 0.35 && snake.direction[1] != 1) snake.direction =  [0, -1]; // up
-            else if (globalTouch[1] > HEIGHT * 0.65 && snake.direction[1] != -1) snake.direction = [0, 1]; // down
-            else if (globalTouch[1] < 0.65 * HEIGHT && globalTouch[1] > 0.35 * HEIGHT && globalTouch[0] > WIDTH / 2 && snake.direction[0] != -1) snake.direction = [1, 0]; // right
-            else if (globalTouch[1] < 0.65 * HEIGHT && globalTouch[1] > 0.35 * HEIGHT && globalTouch[0] < WIDTH / 2 && snake.direction[0] != 1) snake.direction = [-1, 0]; // left
+            if (globalTouch[1] < HEIGHT * 0.35) snake.requestDirection([0, -1]); // up
+            else if (globalTouch[1] > HEIGHT * 0.65) snake.requestDirection([0, 1]); // down
+            else if (globalTouch[1] < 0.65 * HEIGHT && globalTouch[1] > 0.35 * HEIGHT && globalTouch[0] > WIDTH / 2) snake.requestDirection([1, 0]); // right
+            else if (globalTouch[1] < 0.65 * HEIGHT && globalTouch[1] > 0.35 * HEIGHT && globalTouch[0] < WIDTH / 2) snake.requestDirection([-1, 0]); // left
         }
 
         function keyDown(e) {
@@ -55,27 +55,19 @@
             }
             switch (e.keyCode) {
                 case keys.left:
-                    if (snake.direction[0] != 1){
-                    snake.direction = [-1, 0];
-                    }
+                    snake.requestDirection([-1, 0]);
                     break;
 
                 case keys.up:
-                    if (snake.direction[1] != 1){
-                    snake.direction = [0, -1];
-                    }
+                    snake.requestDirection([0, -1]);
                     break;
 
                 case keys.right:
-                    if (snake.direction[0] != -1){
-                    snake.direction = [1, 0];
-                    }
+                    snake.requestDirection([1, 0]);
                     break;
 
                 case keys.down:
-                    if (snake.direction[1] != -1){
-                    snake.direction = [0, 1];
-                    }
+                    snake.requestDirection([0, 1]);
                     break;
             }
         }
@@ -118,7 +110,26 @@
             this.body = [[10, 10], [10, 11], [10, 12]]; // Coordinates of each part of the snake's body.
             this.color = "#82047A";
             this.direction = [0, -1];
+            this.pendingTurns = [];
+            this.requestDirection = function(direction) {
+                if (this.pendingTurns.length >= 2) return;
+
+                var lastDirection = this.pendingTurns.length > 0 ? this.pendingTurns[this.pendingTurns.length - 1] : this.direction;
+                if (direction[0] == lastDirection[0] && direction[1] == lastDirection[1]) return;
+                if (direction[0] == -lastDirection[0] && direction[1] == -lastDirection[1]) return;
+
+                // An idle corner can change the heading before moving away from the neck.
+                if (this.pendingTurns.length == 0 && this.body.length > 1 &&
+                    this.body[0][0] + direction[0] == this.body[1][0] &&
+                    this.body[0][1] + direction[1] == this.body[1][1]) return;
+
+                this.pendingTurns.push(direction);
+            }
             this.update = function() {
+                // Commit only one player turn per movement tick; idle turns stay separate.
+                if (playing && this.pendingTurns.length > 0) {
+                    this.direction = this.pendingTurns.shift();
+                }
                 var nextPos = [this.body[0][0] + this.direction[0], this.body[0][1] + this.direction[1]];
                  if (!playing) {
                      if (this.direction[1] == -1 && nextPos[1]  <= (HEIGHT * 0.2 / tileSize)) {
