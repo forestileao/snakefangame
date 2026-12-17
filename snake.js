@@ -118,6 +118,11 @@
                 if (direction[0] == lastDirection[0] && direction[1] == lastDirection[1]) return;
                 if (direction[0] == -lastDirection[0] && direction[1] == -lastDirection[1]) return;
 
+                // An idle corner can change the heading before moving away from the neck.
+                if (this.pendingTurns.length == 0 && this.body.length > 1 &&
+                    this.body[0][0] + direction[0] == this.body[1][0] &&
+                    this.body[0][1] + direction[1] == this.body[1][1]) return;
+
                 this.pendingTurns.push(direction);
             }
             this.update = function() {

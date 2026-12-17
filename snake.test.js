@@ -153,7 +153,7 @@ test('touch still starts play and buffers the starting turn', () => {
 test('genuine body collisions still end the game and clear pending input', () => {
     const game = activeGame();
     const oldSnake = game.context.snake;
-    oldSnake.body = [[10, 10], [10, 11], [9, 11], [9, 10], [8, 10]];
+    oldSnake.body = [[10, 10], [9, 10], [9, 11], [10, 11], [11, 11]];
     game.key(40);
     game.key(37);
     game.context.update();
@@ -173,3 +173,34 @@ test('idle animation retains its movement and automatic boundary turn', () => {
     tick(game, [11, 12], [1, 0]);
     assert.equal(game.context.playing, false);
 });
+
+const idleCorners = [
+    { name: 'top', body: [[20, 13], [20, 14], [20, 15]], direction: [0, -1], head: [20, 12], next: [21, 12], heading: [1, 0], key: 40, touch: [300, 500] },
+    { name: 'right', body: [[47, 20], [46, 20], [45, 20]], direction: [1, 0], head: [48, 20], next: [48, 21], heading: [0, 1], key: 37, touch: [100, 300] },
+    { name: 'bottom', body: [[20, 53], [20, 52], [20, 51]], direction: [0, 1], head: [20, 54], next: [19, 54], heading: [-1, 0], key: 38, touch: [300, 100] },
+    { name: 'left', body: [[13, 20], [14, 20], [15, 20]], direction: [-1, 0], head: [12, 20], next: [12, 19], heading: [0, -1], key: 39, touch: [500, 300] }
+];
+
+for (const corner of idleCorners) {
+    for (const input of ['key', 'touch']) {
+        test(`${input} starting at the ${corner.name} idle corner cannot turn into the neck`, () => {
+            const game = loadGame();
+            game.context.snake.body = corner.body.map(cell => [...cell]);
+            game.context.snake.direction = [...corner.direction];
+            tick(game, corner.head, corner.heading);
+            assert.equal(game.context.playing, false);
+
+            if (input === 'key') game.key(corner.key);
+            else game.touch(...corner.touch);
+
+            assert.equal(game.context.playing, true);
+            assert.equal(game.context.snake.pendingTurns.length, 0);
+            tick(game, corner.next, corner.heading);
+
+            // Once the idle heading has actually moved, this turn is safe.
+            if (input === 'key') game.key(corner.key);
+            else game.touch(...corner.touch);
+            tick(game, [corner.next[0] - corner.direction[0], corner.next[1] - corner.direction[1]], [-corner.direction[0] || 0, -corner.direction[1] || 0]);
+        });
+    }
+}
