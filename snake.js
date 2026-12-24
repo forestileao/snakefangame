@@ -8,7 +8,7 @@
         < --------------------- HAVE FUN :D --------------------- >
         */
 
-        var canvas, score, ctx, HEIGHT, WIDTH, FPS, tileSize, playing;
+        var canvas, score, ctx, HEIGHT, WIDTH, FPS, tileSize, playing, paused;
         var snake, ateFood;
         var globalTouch = [];
 
@@ -16,7 +16,8 @@
             left: 37,
             up: 38,
             right: 39,
-            down: 40
+            down: 40,
+            pause: 80
         }
         window.addEventListener("resize", resizeWindow);
         // Resizes the canvas based in the window resolution.
@@ -35,6 +36,7 @@
 	}
         function touchStart(e) {
             e.preventDefault();
+            if (paused) return;
 
             var touch = e.touches[0];
             globalTouch = [touch.pageX, touch.pageY];
@@ -50,6 +52,12 @@
         }
 
         function keyDown(e) {
+            if (e.keyCode == keys.pause) {
+                if (playing && !e.repeat) paused = !paused;
+                return;
+            }
+            if (paused) return;
+
             if (!playing && (e.keyCode == keys.left || e.keyCode == keys.up || e.keyCode == keys.right || e.keyCode == keys.down)) {
                 playing = true; // Press any key to play.
             }
@@ -108,6 +116,7 @@
             snake = new Snake();
             food = new Food();
             playing = false;
+            paused = false;
             food.newPos();
             ateFood = 0;
 	    score.innerText = `Score: ${ateFood}`;
@@ -192,7 +201,7 @@
             }
         }
         function run () {
-            update();
+            if (!paused) update();
             draw();
             setTimeout(run, 1000 / FPS);
         }
@@ -202,6 +211,15 @@
                 food.draw();
             }
             snake.draw();
+            if (paused) {
+                ctx.save();
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 32px Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("Paused", WIDTH / 2, HEIGHT / 2);
+                ctx.restore();
+            }
         }
 
         init();
