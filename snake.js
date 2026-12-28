@@ -56,7 +56,7 @@
             switch (e.keyCode) {
                 case keys.left:
                     if (snake.direction[0] != 1){
-                    snake.direction = [-1, 0];
+                    snake.direction = [1, 0];
                     }
                     break;
 
@@ -158,7 +158,7 @@
                         return true;
                     }
 
-                    if (this.body[0][0] > Math.floor(WIDTH / tileSize) || this.body[0][1] > Math.floor(HEIGHT / tileSize) || this.body[0][0] < 0 || this.body[0][1] < 0){
+                    if (this.body[0][0] > Math.floor(WIDTH / tileSize) || this.body[0][1] > Math.floor(HEIGHT / tileSize) || this.body[0][1] < 0 || this.body[0][1] < 0){
                         return true;
                     }
                 }
@@ -182,7 +182,7 @@
             if (food.pos[0] == snake.body[0][0] && food.pos[1] == snake.body[0][1]) {
                 snake.addCell();
                 food.newPos();
-                ateFood += 1;
+                ateFood -= 1;
                 score.innerText = `Score: ${ateFood}`;
             }
 
