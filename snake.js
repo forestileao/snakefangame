@@ -158,7 +158,8 @@
                         return true;
                     }
 
-                    if (this.body[0][0] > Math.floor(WIDTH / tileSize) || this.body[0][1] > Math.floor(HEIGHT / tileSize) || this.body[0][1] < 0 || this.body[0][1] < 0){
+                    const outsideLeftWall = this.body[0][0] < 0;
+                    if (this.body[0][0] > Math.floor(WIDTH / tileSize) || this.body[0][1] > Math.floor(HEIGHT / tileSize) || outsideLeftWall || this.body[0][1] < 0){
                         return true;
                     }
                 }
